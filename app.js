@@ -130,12 +130,16 @@
     const max=Math.max(1,...rows.map(([,value])=>value)); rows.forEach(([label,value],i)=>{const row=document.createElement('div');row.className='bar-row';const name=document.createElement('span');name.className='bar-label';name.textContent=label;const track=document.createElement('div');track.className='bar-track';const bar=document.createElement('div');bar.className=`bar-fill ${colors?'bar-'+(i%4):''}`;bar.style.width=`${value?Math.max(5,value/max*100):0}%`;track.append(bar);const count=document.createElement('strong');count.className='bar-count';count.textContent=String(value);row.append(name,track,count);container.append(row);});
   }
   async function loadGroupAnalytics(){
-    const [groupResult]=await Promise.all([db.from('support_groups').select('status,lga,state,ward,reported_membership,official_name,registration_number,reviewed_at,created_at')]);
+    const groupResult=await db.from('support_groups').select('id,status,state,reported_membership,official_name,registration_number,reviewed_at,created_at');
     if(groupResult.error){$('#groupAnalyticsStats').innerHTML='<p class="empty-state">Group analytics are unavailable.</p>';return;}
-    const rows=groupResult.data||[],lgaSet=new Set(rows.map(g=>(g.lga||'').trim()).filter(Boolean)),estimatedMembers=rows.reduce((sum,g)=>sum+(Number(g.reported_membership)||0),0),verifiedCount=rows.filter(g=>g.status==='verified').length,stats=[['Registered groups',rows.length],['Verified',verifiedCount],['Awaiting review',rows.filter(g=>g.status==='pending_review').length],['LGAs reached',`${lgaSet.size} / 23`],['LGA reach rate',`${Math.round(lgaSet.size/23*100)}%`],['Estimated members',estimatedMembers.toLocaleString('en-NG')]];
+    const rows=groupResult.data||[],coverageResult=rows.length?await db.from('support_group_coverage').select('support_group_id,coverage_level,state,lga').in('support_group_id',rows.map(g=>g.id)):{data:[],error:null};
+    if(coverageResult.error){$('#groupAnalyticsStats').innerHTML='<p class="empty-state">Run the group location and coverage migration to enable coverage analytics.</p>';return;}
+    const coverageByGroup=new Map();(coverageResult.data||[]).forEach(row=>{const list=coverageByGroup.get(row.support_group_id)||[];list.push(row);coverageByGroup.set(row.support_group_id,list);});
+    const lgaNames=['Birnin Gwari','Chikun','Giwa','Igabi','Ikara','Jaba','Jema’a','Kachia','Kaduna North','Kaduna South','Kagarko','Kajuru','Kaura','Kauru','Kubau','Kudan','Lere','Makarfi','Sabon Gari','Sanga','Soba','Zangon Kataf','Zaria'];
+    const lgaCounts=new Map();rows.forEach(g=>{const coverage=coverageByGroup.get(g.id)||[];if(coverage.some(c=>c.coverage_level==='statewide')){lgaNames.forEach(lga=>lgaCounts.set(lga,(lgaCounts.get(lga)||0)+1));return;}new Set(coverage.filter(c=>c.coverage_level==='lga').map(c=>c.lga).filter(Boolean)).forEach(lga=>lgaCounts.set(lga,(lgaCounts.get(lga)||0)+1));});
+    const lgaSet=new Set(lgaCounts.keys()),estimatedMembers=rows.reduce((sum,g)=>sum+(Number(g.reported_membership)||0),0),verifiedCount=rows.filter(g=>g.status==='verified').length,stats=[['Registered groups',rows.length],['Verified',verifiedCount],['Awaiting review',rows.filter(g=>g.status==='pending_review').length],['LGAs reached',`${lgaSet.size} / 23`],['LGA reach rate',`${Math.round(lgaSet.size/23*100)}%`],['Estimated members',estimatedMembers.toLocaleString('en-NG')]];
     const host=$('#groupAnalyticsStats');host.innerHTML='';stats.forEach(([label,value])=>{const card=document.createElement('article');card.className='stat-card';const title=document.createElement('div');title.className='stat-label';title.textContent=label;const count=document.createElement('div');count.className='stat-value';count.textContent=String(value);card.append(title,count);host.append(card);});
     const statusLabels=[['Pending review','pending_review'],['Verified','verified'],['Returned for update','returned_for_update']].map(([label,key])=>[label,rows.filter(g=>g.status===key).length]);
-    const lgaCounts=new Map();rows.forEach(g=>{const lga=(g.lga||'Not specified').trim();lgaCounts.set(lga,(lgaCounts.get(lga)||0)+1);});
     renderAnalyticsBars($('#groupStatusChart'),statusLabels);renderLgaPie([...lgaCounts.entries()]);
     const total=rows.length,pending=rows.filter(g=>g.status==='pending_review').length,coverage=lgaCounts.size,top=[...lgaCounts.entries()].sort((a,b)=>b[1]-a[1])[0];
     const insights=[['Geographic coverage',`${coverage} of 23 LGAs`],['Largest concentration',top?`${top[0]} · ${top[1]} group${top[1]===1?'':'s'}`:'No groups registered'],['Awaiting review',`${total?Math.round(pending/total*100):0}% of registered groups`]];
@@ -164,31 +168,56 @@
     const counts = [['Total groups', rows.length], ['Pending review', rows.filter(x => x.status === 'pending_review').length], ['Verified', rows.filter(x => x.status === 'verified').length]];
     counts.forEach(([label, value]) => { const c = document.createElement('article'); c.className = 'stat-card'; const l = document.createElement('div'); l.className = 'stat-label'; l.textContent = label; const v = document.createElement('div'); v.className = 'stat-value'; v.textContent = value; c.append(l, v); stats.append(c); });
     const visible = filterGroups(rows); const tableRows = visible.map(g => {
-      const tr = document.createElement('tr'); cell(tr, g.registration_number); cell(tr, g.official_name); cell(tr, g.lga); cell(tr, g.representative_name); cell(tr, g.reported_membership ?? 'Not supplied'); cell(tr, g.verified_membership ?? '—');
+      const tr = document.createElement('tr'); cell(tr, g.registration_number); cell(tr, g.official_name); cell(tr, g.lga); cell(tr, groupCoverageLabel(g)); cell(tr, mainGroupAddress(g)); cell(tr, g.representative_name); cell(tr, g.reported_membership ?? 'Not supplied'); cell(tr, g.verified_membership ?? '—');
       const statusCell = document.createElement('td'); statusCell.append(badge(statusLabels[g.status] || g.status, g.status === 'verified' ? 'green' : g.status === 'returned_for_update' ? 'gold' : '')); tr.append(statusCell);
       const action = document.createElement('td');
       if (['director','secretary'].includes(state.profile.role)) { const select = document.createElement('select'); select.className = 'inline-select'; ['pending_review','verified','returned_for_update'].forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = statusLabels[s]; o.selected = s === g.status; select.append(o); }); select.addEventListener('change', () => updateGroupStatus(g.id, select.value)); action.append(select); }
+      if(['director','secretary'].includes(state.profile.role)||g.created_by===state.user.id){const coverageButton=document.createElement('button');coverageButton.type='button';coverageButton.className='text-action';coverageButton.textContent='Edit coverage';coverageButton.addEventListener('click',()=>openGroupCoverageEditor(g));action.append(coverageButton);}
       if(g.status==='verified'){const cert=document.createElement('button');cert.type='button';cert.className='certificate-action';cert.textContent='Certificate';cert.title=`Generate certificate for ${g.official_name}`;cert.addEventListener('click',()=>generateGroupCertificate(g));action.append(cert);}
-      else action.textContent = '—'; tr.append(action); return tr;
+      if(!action.childElementCount)action.textContent='—';tr.append(action);return tr;
     });
-    list.append(makeTable(['Group ID','Group name','LGA','Authorised representative','Reported size','Verified size','Status','Review'], tableRows));
+    list.append(makeTable(['Group ID','Group name','Office LGA','Operating coverage','Main address','Authorised representative','Reported size','Verified size','Status','Review'], tableRows));
+  }
+  function groupCoverageLabel(group) {
+    const rows=group.support_group_coverage||[];
+    if(rows.some(row=>row.coverage_level==='statewide')) return `${rows.find(row=>row.coverage_level==='statewide')?.state||'Kaduna'} statewide`;
+    const lgas=[...new Set(rows.filter(row=>row.coverage_level==='lga').map(row=>row.lga).filter(Boolean))];
+    return lgas.length?lgas.join(', '):'Coverage not recorded';
+  }
+  function mainGroupAddress(group) {
+    const primary=(group.support_group_locations||[]).find(location=>location.is_primary)||group.support_group_locations?.[0];
+    return primary?.address_line||primary?.landmark||group.description||'Address not recorded';
   }
   function filterGroups(rows) {
     const q = ($('#groupSearch')?.value || '').trim().toLowerCase(), status = $('#groupStatusFilter')?.value || '';
-    return rows.filter(g => (!status || g.status === status) && (!q || [g.registration_number,g.official_name,g.lga,g.representative_name].join(' ').toLowerCase().includes(q)));
+    return rows.filter(g => (!status || g.status === status) && (!q || [g.registration_number,g.official_name,g.lga,g.representative_name,groupCoverageLabel(g),mainGroupAddress(g)].join(' ').toLowerCase().includes(q)));
   }
   function exportGroups() {
     const rows = filterGroups(state.groupRows);
     if (!rows.length) return alert('No matching group records to export.');
-    const columns = ['registration_number','official_name','category','state','lga','ward','representative_name','representative_role','other_executives','official_contact','reported_membership','verified_membership','status','created_at'];
+    const columns = ['registration_number','official_name','category','state','lga','ward','office_address','operating_coverage','representative_name','representative_role','other_executives','official_contact','reported_membership','verified_membership','status','created_at'];
     const quote = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
-    const csv = [columns.join(','), ...rows.map(row => columns.map(key => quote(row[key])).join(','))].join('\r\n');
+    const csv = [columns.join(','), ...rows.map(row => columns.map(key => quote(key==='office_address'?mainGroupAddress(row):key==='operating_coverage'?groupCoverageLabel(row):row[key])).join(','))].join('\r\n');
     const link = document.createElement('a'); const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
     link.href = url; link.download = 'support_group_registry.csv'; link.click(); URL.revokeObjectURL(url);
   }
   async function loadGroups() {
     const { data, error } = await db.from('support_groups').select('*').order('created_at', { ascending: false });
-    if (error) { $('#groupList').textContent = error.message; return; } renderGroups(data || []);
+    if (error) { $('#groupList').textContent = error.message; return; }
+    const rows=data||[];
+    if(rows.length){
+      const ids=rows.map(group=>group.id);
+      const [locationResult,coverageResult]=await Promise.all([
+        db.from('support_group_locations').select('support_group_id,location_type,address_line,landmark,is_primary').in('support_group_id',ids),
+        db.from('support_group_coverage').select('support_group_id,coverage_level,state,lga').in('support_group_id',ids)
+      ]);
+      if(locationResult.error||coverageResult.error){$('#groupList').textContent='Group location tables are not ready. Apply the group location and coverage migration, then reload this page.';return;}
+      const locations=new Map(),coverage=new Map();
+      (locationResult.data||[]).forEach(item=>{const list=locations.get(item.support_group_id)||[];list.push(item);locations.set(item.support_group_id,list);});
+      (coverageResult.data||[]).forEach(item=>{const list=coverage.get(item.support_group_id)||[];list.push(item);coverage.set(item.support_group_id,list);});
+      rows.forEach(group=>{group.support_group_locations=locations.get(group.id)||[];group.support_group_coverage=coverage.get(group.id)||[];});
+    }
+    renderGroups(rows);
   }
   async function updateGroupStatus(id, status) {
     const { error } = await db.from('support_groups').update({ status, reviewed_by: state.user.id, reviewed_at: new Date().toISOString() }).eq('id', id);
@@ -229,7 +258,7 @@
   }
   const field = (name, label, type = 'text', options = {}) => ({ name, label, type, ...options });
   const formDefs = {
-    group: { title: 'Register support group', table: 'support_groups', fields: [field('official_name','Registered or commonly used group name','text',{required:true,section:'Group details'}),field('category','Group type','group_category',{required:true}),field('state','State','state',{required:true}),field('lga','LGA','lga',{required:true}),field('ward','Ward / locality','text'),field('description','Group office / meeting location','text',{required:true,full:true}),field('representative_name','Primary representative full name','text',{required:true,section:'Contact person'}),field('representative_role','Representative role in the group','text',{required:true}),field('official_contact','Phone number','tel',{required:true}),field('other_executives','Other group leaders (names and roles)','textarea',{section:'Group size and additional details',full:true}),field('reported_membership','Estimated number of members','number'),field('established_on','Year/date established','date'),field('representative_informed','Has the representative been told how these details will be used?','consent',{required:true})] },
+    group: { title: 'Register support group', table: 'support_groups', fields: [field('official_name','Registered or commonly used group name','text',{required:true,section:'Group details'}),field('category','Group type','group_category',{required:true}),field('state','Office state','state',{required:true}),field('lga','Office LGA','lga',{required:true}),field('ward','Office ward / locality','text'),field('office_location_type','Main location type','location_type',{required:true}),field('office_address','Office / regular meeting address or landmark','textarea',{required:true,full:true}),field('description','Additional group notes','textarea',{full:true}),field('representative_name','Primary representative full name','text',{required:true,section:'Contact person'}),field('representative_role','Representative role in the group','text',{required:true}),field('official_contact','Phone number','tel',{required:true}),field('other_executives','Other group leaders (names and roles)','textarea',{section:'Group size and additional details',full:true}),field('reported_membership','Estimated number of members','number'),field('established_on','Year/date established','date'),field('representative_informed','Has the representative been told how these details will be used?','consent',{required:true})] },
     task: { title: 'Assign task', table: 'tasks', fields: [field('title','Task title','text',{required:true}),field('description','Description','textarea',{full:true}),field('department_id','Department','department',{required:true}),field('assigned_to','Assign to','officer',{required:true}),field('due_date','Due date','date'),field('status','Status','task_status')] },
     report: { title: 'Submit departmental report', table: 'reports', fields: [field('title','Report title','text',{required:true}),field('department_id','Department','department'),field('reporting_period','Reporting period'),field('summary','Progress update','textarea',{full:true}),field('attention_items','Items needing attention','textarea',{full:true})] },
     meeting: { title: 'Record meeting', table: 'meetings', fields: [field('title','Meeting title','text',{required:true}),field('meeting_date','Date and time','datetime-local'),field('minutes','Minutes / summary','textarea',{full:true}),field('decisions','Decisions','textarea',{full:true}),field('action_points','Action points','textarea',{full:true})] }
@@ -238,9 +267,9 @@
     const label = document.createElement('label'); label.textContent = spec.label; if (spec.full) label.classList.add('full');
     let input;
     if (spec.type === 'textarea') input = document.createElement('textarea');
-    else if (['department','officer','task_status','consent','lga','group_category','state'].includes(spec.type)) { input = document.createElement('select'); const first = document.createElement('option'); first.value=''; first.textContent= spec.type === 'task_status' ? 'Not started' : spec.type === 'department' ? 'Select department' : spec.type === 'consent' ? 'Choose yes or no' : spec.type === 'lga' ? 'Select local government' : spec.type === 'group_category' ? 'Select group type' : spec.type === 'state' ? 'Select state' : 'Select staff member'; input.append(first);
+    else if (['department','officer','task_status','consent','lga','group_category','state','location_type'].includes(spec.type)) { input = document.createElement('select'); const first = document.createElement('option'); first.value=''; first.textContent= spec.type === 'task_status' ? 'Not started' : spec.type === 'department' ? 'Select department' : spec.type === 'consent' ? 'Choose yes or no' : spec.type === 'lga' ? 'Select local government' : spec.type === 'group_category' ? 'Select group type' : spec.type === 'state' ? 'Select state' : spec.type === 'location_type' ? 'Select main location type' : 'Select staff member'; input.append(first);
       const lgas = ['Birnin Gwari','Chikun','Giwa','Igabi','Ikara','Jaba','Jema’a','Kachia','Kaduna North','Kaduna South','Kagarko','Kajuru','Kaura','Kauru','Kubau','Kudan','Lere','Makarfi','Sabon Gari','Sanga','Soba','Zangon Kataf','Zaria'];
-      const values = spec.type === 'department' ? state.departments.map(d => [d.id,d.name]) : spec.type === 'officer' ? state.officers.map(o => [o.id,o.full_name || 'Name not set']) : spec.type === 'consent' ? [['true','Yes, informed'],['false','No']] : spec.type === 'lga' ? lgas.map(x=>[x,x]) : spec.type === 'state' ? [['Kaduna','Kaduna'],['Other','Other']] : spec.type === 'group_category' ? [['community','Community'],['women','Women'],['youth','Youth'],['professional','Professional'],['faith_based','Faith based'],['disability_inclusion','Disability inclusion'],['other','Other']] : [['not_started','Not started'],['in_progress','In progress'],['completed','Completed'],['needs_attention','Needs attention']]; values.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;input.append(o);});
+      const values = spec.type === 'department' ? state.departments.map(d => [d.id,d.name]) : spec.type === 'officer' ? state.officers.map(o => [o.id,o.full_name || 'Name not set']) : spec.type === 'consent' ? [['true','Yes, informed'],['false','No']] : spec.type === 'lga' ? lgas.map(x=>[x,x]) : spec.type === 'state' ? [['Kaduna','Kaduna'],['Other','Other']] : spec.type === 'location_type' ? [['head_office','Head office'],['meeting_venue','Regular meeting venue'],['branch','Local branch']] : spec.type === 'group_category' ? [['community','Community'],['women','Women'],['youth','Youth'],['professional','Professional'],['faith_based','Faith based'],['disability_inclusion','Disability inclusion'],['other','Other']] : [['not_started','Not started'],['in_progress','In progress'],['completed','Completed'],['needs_attention','Needs attention']]; values.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;input.append(o);});
       if(spec.type==='state') input.addEventListener('change',()=>{const lga=$('#formFields [name="lga"]');if(!lga)return;const label=lga.closest('label');if(input.value==='Kaduna'){const replacement=createInput(field('lga','LGA','lga',{required:true}));label.replaceWith(replacement);}else{const replacement=createInput(field('lga','LGA','text',{required:true}));label.replaceWith(replacement);}});
     } else { input = document.createElement('input'); input.type = spec.type; }
     input.name = spec.name; if (spec.required) input.required = true; if (spec.value) input.value = spec.value; if (spec.type === 'number') { input.min='0'; input.step='1'; } label.append(input); return label;
@@ -250,17 +279,62 @@
     $('#recordForm').dataset.type = type; $('#dialogTitle').textContent = def.title; $('#dialogStatus').textContent='';
     const fields = $('#formFields'); fields.innerHTML='';
     if (type === 'group') { const notice = document.createElement('p'); notice.className='form-intro full'; notice.textContent='Record the group’s location and an authorised contact so staff can verify details and follow up.'; fields.append(notice); }
-    let activeSection=''; def.fields.forEach(f=>{if(f.section && type==='group' && f.section!==activeSection){activeSection=f.section;const heading=document.createElement('h3');heading.className='form-section-title full';heading.textContent=activeSection;fields.append(heading);}fields.append(createInput(f));}); $('#recordDialog').showModal();
+    let activeSection='',coverageAdded=false; def.fields.forEach(f=>{if(f.section && type==='group' && f.section!==activeSection){if(f.section==='Contact person'&&!coverageAdded){fields.append(createCoverageFields());coverageAdded=true;}activeSection=f.section;const heading=document.createElement('h3');heading.className='form-section-title full';heading.textContent=activeSection;fields.append(heading);}fields.append(createInput(f));}); $('#recordDialog').showModal();
+  }
+  function createCoverageFields(existing=[]) {
+    const wrap=document.createElement('div');wrap.className='coverage-controls full';
+    const heading=document.createElement('h3');heading.className='form-section-title';heading.textContent='Service coverage';
+    const label=document.createElement('label');label.textContent='Areas the group serves';
+    const select=document.createElement('select');select.name='coverage_scope';select.required=true;
+    [['','Choose coverage'],['statewide','All Kaduna State'],['selected_lgas','Selected local government areas']].forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);});label.append(select);
+    const list=document.createElement('div');list.className='coverage-lga-list hidden';list.setAttribute('role','group');list.setAttribute('aria-label','Select LGAs served');
+    const lgas=['Birnin Gwari','Chikun','Giwa','Igabi','Ikara','Jaba','Jema’a','Kachia','Kaduna North','Kaduna South','Kagarko','Kajuru','Kaura','Kauru','Kubau','Kudan','Lere','Makarfi','Sabon Gari','Sanga','Soba','Zangon Kataf','Zaria'];
+    lgas.forEach(lga=>{const item=document.createElement('label');item.className='coverage-lga-option';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.name='coverage_lga';checkbox.value=lga;const text=document.createElement('span');text.textContent=lga;item.append(checkbox,text);list.append(item);});
+    if(existing.some(row=>row.coverage_level==='statewide'))select.value='statewide';
+    else if(existing.some(row=>row.coverage_level==='lga'))select.value='selected_lgas';
+    const selected=new Set(existing.filter(row=>row.coverage_level==='lga').map(row=>row.lga));
+    list.querySelectorAll('input[name="coverage_lga"]').forEach(input=>input.checked=selected.has(input.value));
+    list.classList.toggle('hidden',select.value!=='selected_lgas');
+    select.addEventListener('change',()=>list.classList.toggle('hidden',select.value!=='selected_lgas'));
+    wrap.append(heading,label,list);return wrap;
+  }
+  function openGroupCoverageEditor(group) {
+    const form=$('#recordForm'),fields=$('#formFields');form.dataset.type='group_coverage_edit';form.dataset.groupId=group.id;
+    $('#dialogTitle').textContent=`Service coverage · ${group.official_name}`;$('#dialogStatus').textContent='';fields.innerHTML='';
+    const notice=document.createElement('p');notice.className='form-intro full';notice.textContent='Choose all Kaduna State or select every LGA the group serves. This does not change the group’s office address.';
+    fields.append(notice,createCoverageFields(group.support_group_coverage||[]));$('#recordDialog').showModal();
+  }
+  async function saveGroupCoverageEdit(event,formData) {
+    const form=event.currentTarget,groupId=form.dataset.groupId,scope=formData.get('coverage_scope'),lgas=formData.getAll('coverage_lga');
+    if(scope==='selected_lgas'&&!lgas.length){$('#saveRecord').disabled=false;setStatus($('#dialogStatus'),'Select at least one LGA for this group.');return;}
+    if(!scope){$('#saveRecord').disabled=false;setStatus($('#dialogStatus'),'Choose statewide coverage or select specific LGAs.');return;}
+    const {error}=await db.rpc('replace_support_group_coverage',{p_group_id:groupId,p_coverage_level:scope==='statewide'?'statewide':'lga',p_state:'Kaduna',p_lgas:scope==='statewide'?[]:lgas});
+    $('#saveRecord').disabled=false;if(error){setStatus($('#dialogStatus'),error.message);return;}
+    $('#recordDialog').close();form.reset();await showPage('groups');
   }
   async function saveRecord(event) {
-    event.preventDefault(); const type = $('#recordForm').dataset.type, def = formDefs[type]; if (!def) return;
-    const button = $('#saveRecord'); button.disabled=true; setStatus($('#dialogStatus'),'Saving…'); const formData = new FormData(event.currentTarget); const record = Object.fromEntries(formData.entries());
+    event.preventDefault(); const type = $('#recordForm').dataset.type,button=$('#saveRecord');
+    if(type==='group_coverage_edit'){button.disabled=true;setStatus($('#dialogStatus'),'Saving coverage…');return saveGroupCoverageEdit(event,new FormData(event.currentTarget));}
+    const def=formDefs[type];if(!def)return;
+    button.disabled=true; setStatus($('#dialogStatus'),'Saving…'); const formData = new FormData(event.currentTarget);
+    const coverageScope=type==='group'?formData.get('coverage_scope'):null,coverageLgas=type==='group'?formData.getAll('coverage_lga'):[]; const record = Object.fromEntries(formData.entries());
+    delete record.coverage_scope;delete record.coverage_lga;
     Object.keys(record).forEach(k => { if (record[k] === '') record[k] = null; });
     if (type === 'group' && record.representative_informed !== 'true') { button.disabled=false; setStatus($('#dialogStatus'),'Registration cannot be saved without the representative’s informed consent.'); return; }
     if (type === 'group') {
+      if(coverageScope==='selected_lgas'&&!coverageLgas.length){button.disabled=false;setStatus($('#dialogStatus'),'Select at least one LGA for this group’s service coverage.');return;}
+      const officeAddress=String(record.office_address||'').trim(),officeLocationType=record.office_location_type||'head_office';delete record.office_address;delete record.office_location_type;
       record.created_by = state.user.id; record.representative_informed = record.representative_informed === 'true';
       ['category','ward','representative_role','other_executives','description'].forEach(key => { record[key] = record[key] || ''; });
       if (record.reported_membership !== null) record.reported_membership = Number(record.reported_membership);
+      const {data:createdGroup,error:createError}=await db.from(def.table).insert(record).select('id').single();
+      if(createError){button.disabled=false;setStatus($('#dialogStatus'),createError.message);return;}
+      const {error:locationError}=await db.from('support_group_locations').insert({support_group_id:createdGroup.id,location_type:officeLocationType,state:record.state,lga:record.lga,ward:record.ward||'',address_line:officeAddress,landmark:'' ,is_primary:true});
+      if(locationError){button.disabled=false;setStatus($('#dialogStatus'),`Group saved, but its address could not be saved: ${locationError.message}`);return;}
+      const coverageRows=coverageScope==='statewide'?[{support_group_id:createdGroup.id,coverage_level:'statewide',state:'Kaduna',lga:null}]:coverageLgas.map(lga=>({support_group_id:createdGroup.id,coverage_level:'lga',state:'Kaduna',lga}));
+      const {error:coverageError}=await db.from('support_group_coverage').insert(coverageRows);
+      if(coverageError){button.disabled=false;setStatus($('#dialogStatus'),`Group and address saved, but coverage could not be saved: ${coverageError.message}`);return;}
+      button.disabled=false;$('#recordDialog').close();event.currentTarget.reset();await loadBaseData();await showPage(state.page);return;
     }
     if (type === 'task') { record.created_by = state.user.id; record.description = record.description || ''; record.status = record.status || 'not_started'; }
     if (type === 'report') { record.submitted_by = state.user.id; record.reporting_period = record.reporting_period || ''; record.summary = record.summary || ''; record.attention_items = record.attention_items || ''; }

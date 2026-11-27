@@ -1,15 +1,41 @@
-# Support Group Coordination Directorate System
+# Hosted app
 
-Staff-only Directorate management portal for officer coordination, tasks, reports, meetings, support-group registration, analytics, certificates, and public leadership information.
+This folder contains the hosted build. The original Version 2 demo remains unchanged beside it.
 
-## Deploy
+## Agreed scope
 
-Deploy this repository as a static site on Vercel. The app uses `config.js` for the Supabase project URL and publishable key. Never place a Supabase secret/service-role key in browser code.
+- Public pages for approved Directorate information, leadership profiles and departments.
+- Private staff sign-in for the Director, Deputy Directors, Secretary, Vice Secretaries and Directorate members.
+- Directorate coordination is the primary focus: officer oversight, task assignments, reports, meetings and documents. Support-group registration and verification remain a secondary staff-managed records module with a short intake form; representatives do not sign in or self-register.
+- Shared officer, task, report, meeting and document records, with assigned and department access rules.
+- Responsive use on phones and computers.
 
-## Supabase
+## Stack
 
-- Apply `supabase/schema.sql` to create the database schema and access policies if this project has not already been configured.
-- Apply `supabase/leadership_media_migration.sql` to enable public leadership portraits with Director-only management.
-- Create staff accounts through Supabase Authentication and activate their profiles with the correct role and department.
+Supabase provides staff authentication, Postgres and private document storage. Vercel serves the website. Database access is restricted with Row Level Security. The browser uses only the Supabase publishable key in `config.js`; never put a service-role/secret key in browser files.
 
-The app is a static HTML/CSS/JavaScript site and does not require a build step.
+## Existing project setup
+
+The connected Supabase project contains the core application tables, Row Level Security policies and private `official-documents` storage bucket. Apply any new SQL migration in `supabase/` before deploying code that depends on it. The local `config.js` points to that project using its publishable key. Public sign-up should remain disabled.
+
+### Support-group locations and coverage
+
+Apply `supabase/group_locations_and_coverage_migration.sql` once in the Supabase SQL Editor before using the updated registration form. It adds `support_group_locations` for office, meeting and branch addresses, plus `support_group_coverage` for statewide or selected-LGA coverage. Existing LGA, ward and location notes are copied into a primary location row; existing coverage is left blank for staff to confirm rather than inferred.
+
+New staff profiles start inactive. Invite staff through Supabase Auth, then set the correct `role`, `department_id` and `is_active = true` on their profile. The records department name must remain `Support Group Records and Administration` for its group-registry access rule.
+
+## Deployment
+
+Deploy the `hosted_app` folder as a static Vercel project. Vercel can create a deployment by uploading a project folder; it will receive a temporary `vercel.app` address until a custom domain is added. See [Vercel's deployment guide](https://vercel.com/docs/projects/deploy-from-cli) for deployment options.
+
+Before public launch, add approved leadership names, biographies and photographs, confirm department mandates, and add authorised public contact details. Do not add the Supabase secret key to the project.
+
+## Current state
+
+The frontend is wired to Supabase for sign-in, password reset, dashboard summaries, officer and department directories, support-group registration, addresses and service coverage, review, tasks, reports, meetings and private document upload. Staff invitations and role assignment are managed in Supabase at this stage. The earlier Version 2 `index.html` remains a browser-only demo and must not be used for live records.
+
+
+
+### Principal officer profiles
+
+The Director can add, edit, publish, unpublish, reorder and remove principal officer cards from the private Leadership page. Before enabling portrait uploads, apply supabase/leadership_media_migration.sql once in the Supabase SQL Editor. The migration creates a public read-only portrait bucket and limits profile management and uploads to active Director accounts. Officer profiles appear on the public home page only when published. Use JPG, PNG or WebP images up to 5 MB.
