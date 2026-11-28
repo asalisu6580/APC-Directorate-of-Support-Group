@@ -5,7 +5,7 @@
   const db = configured ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey) : null;
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const state = { user: null, profile: null, departments: [], officers: [], page: 'dashboard', groupRows: [], recoveryMode: false };
+  const state = { user: null, profile: null, departments: [], officers: [], page: 'dashboard', groupRows: [], publicIndexRows: [], recoveryMode: false };
   const roleLabels = { director: 'Director', deputy_director: 'Deputy Director', secretary: 'Secretary', vice_secretary: 'Vice Secretary', member: 'Directorate Member' };
   const roleSummaries = { director: 'Director view: Directorate-wide oversight, reports, records and task assignment.', deputy_director: 'Deputy Director view: supervise your department, review its work and assign follow-up.', secretary: 'Secretary view: coordinate records, meetings, reports and administrative follow-up.', vice_secretary: 'Vice Secretary view: support records, attendance and assigned administrative work.', member: 'Member view: see your assignments and submit updates for your department.' };
   const statusLabels = { pending_review: 'Pending review', verified: 'Verified', returned_for_update: 'Returned for update', not_started: 'Not started', in_progress: 'In progress', completed: 'Completed', needs_attention: 'Needs attention' };
@@ -172,11 +172,18 @@
       const statusCell = document.createElement('td'); statusCell.append(badge(statusLabels[g.status] || g.status, g.status === 'verified' ? 'green' : g.status === 'returned_for_update' ? 'gold' : '')); tr.append(statusCell);
       const action = document.createElement('td');
       if (['director','secretary'].includes(state.profile.role)) { const select = document.createElement('select'); select.className = 'inline-select'; ['pending_review','verified','returned_for_update'].forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = statusLabels[s]; o.selected = s === g.status; select.append(o); }); select.addEventListener('change', () => updateGroupStatus(g.id, select.value)); action.append(select); }
+      if(state.profile.role==='director'){
+        const indexStatus=document.createElement('span');indexStatus.className='public-index-status';
+        if(!g.public_index_opt_in)indexStatus.textContent='Public listing permission not given';
+        else if(g.status!=='verified')indexStatus.textContent='Verify group before publishing';
+        else{indexStatus.textContent=g.public_index_approved?'Included in public index':'Eligible for public index';const publish=document.createElement('button');publish.type='button';publish.className=g.public_index_approved?'text-action':'certificate-action';publish.textContent=g.public_index_approved?'Remove from index':'Publish to index';publish.addEventListener('click',()=>updateGroupPublicApproval(g,!g.public_index_approved));action.append(indexStatus,publish);}
+        if(!g.public_index_opt_in||g.status!=='verified')action.append(indexStatus);
+      }
       if(['director','secretary'].includes(state.profile.role)||g.created_by===state.user.id){const coverageButton=document.createElement('button');coverageButton.type='button';coverageButton.className='text-action';coverageButton.textContent='Edit coverage';coverageButton.addEventListener('click',()=>openGroupCoverageEditor(g));action.append(coverageButton);}
       if(g.status==='verified'){const cert=document.createElement('button');cert.type='button';cert.className='certificate-action';cert.textContent='Certificate';cert.title=`Generate certificate for ${g.official_name}`;cert.addEventListener('click',()=>generateGroupCertificate(g));action.append(cert);}
       if(!action.childElementCount)action.textContent='—';tr.append(action);return tr;
     });
-    list.append(makeTable(['Group ID','Group name','Office LGA','Operating coverage','Main address','Authorised representative','Reported size','Verified size','Status','Review'], tableRows));
+    list.append(makeTable(['Group ID','Group name','Office LGA','Operating coverage','Main address','Authorised representative','Reported size','Verified size','Status','Review / public index'], tableRows));
   }
   function groupCoverageLabel(group) {
     const rows=group.support_group_coverage||[];
@@ -221,7 +228,12 @@
   }
   async function updateGroupStatus(id, status) {
     const { error } = await db.from('support_groups').update({ status, reviewed_by: state.user.id, reviewed_at: new Date().toISOString() }).eq('id', id);
-    if (error) { alert(error.message); return; } await loadGroups(); await loadDashboard();
+    if (error) { alert(error.message); return; } await loadGroups(); await loadDashboard(); await loadPublicStrength();
+  }
+  async function updateGroupPublicApproval(group,approved){
+    if(approved&&!window.confirm(`Publish ${group.official_name} and its LGA coverage score in the public Strength Index? Representative details, contact information and addresses will stay private.`))return;
+    const {error}=await db.from('support_groups').update({public_index_approved:approved}).eq('id',group.id);
+    if(error){alert(error.message);return;}await loadGroups();await loadPublicStrength();
   }
   function generateGroupCertificate(group){
     const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -258,7 +270,7 @@
   }
   const field = (name, label, type = 'text', options = {}) => ({ name, label, type, ...options });
   const formDefs = {
-    group: { title: 'Register support group', table: 'support_groups', fields: [field('official_name','Registered or commonly used group name','text',{required:true,section:'Group details'}),field('category','Group type','group_category',{required:true}),field('lga','Office LGA','lga',{required:true,section:'Office location'}),field('office_address','Office / regular meeting address or landmark','textarea',{required:true,full:true}),field('representative_name','Primary representative full name','text',{required:true,section:'Contact person'}),field('representative_role','Representative role in the group','text',{required:true}),field('official_contact','Phone number','tel',{required:true}),field('reported_membership','Estimated number of members','number',{optional:true}),field('established_on','Year/date established','date',{optional:true}),field('other_executives','Other group leaders (names and roles)','textarea',{optional:true,section:'Group size and additional details',full:true}),field('representative_informed','Has the representative been told how these details will be used?','consent',{required:true,section:'Consent'})] },
+    group: { title: 'Register support group', table: 'support_groups', fields: [field('official_name','Registered or commonly used group name','text',{required:true,section:'Group details'}),field('category','Group type','group_category',{required:true}),field('lga','Office LGA','lga',{required:true,section:'Office location'}),field('office_address','Office / regular meeting address or landmark','textarea',{required:true,full:true}),field('representative_name','Primary representative full name','text',{required:true,section:'Contact person'}),field('representative_role','Representative role in the group','text',{required:true}),field('official_contact','Phone number','tel',{required:true}),field('reported_membership','Estimated number of members','number',{optional:true}),field('established_on','Year/date established','date',{optional:true}),field('other_executives','Other group leaders (names and roles)','textarea',{optional:true,section:'Group size and additional details',full:true}),field('representative_informed','Has the representative been told how these details will be used?','consent',{required:true,section:'Consent'}),field('public_index_opt_in','May the group name and approved LGA coverage score appear in the public Strength Index?','consent',{required:true,section:'Public index permission'})] },
     task: { title: 'Assign task', table: 'tasks', fields: [field('title','Task title','text',{required:true}),field('description','Description','textarea',{full:true}),field('department_id','Department','department',{required:true}),field('assigned_to','Assign to','officer',{required:true}),field('due_date','Due date','date'),field('status','Status','task_status')] },
     report: { title: 'Submit departmental report', table: 'reports', fields: [field('title','Report title','text',{required:true}),field('department_id','Department','department'),field('reporting_period','Reporting period'),field('summary','Progress update','textarea',{full:true}),field('attention_items','Items needing attention','textarea',{full:true})] },
     meeting: { title: 'Record meeting', table: 'meetings', fields: [field('title','Meeting title','text',{required:true}),field('meeting_date','Date and time','datetime-local'),field('minutes','Minutes / summary','textarea',{full:true}),field('decisions','Decisions','textarea',{full:true}),field('action_points','Action points','textarea',{full:true})] }
@@ -310,7 +322,7 @@
     if(!scope){$('#saveRecord').disabled=false;setStatus($('#dialogStatus'),'Choose statewide coverage or select specific LGAs.');return;}
     const {error}=await db.rpc('replace_support_group_coverage',{p_group_id:groupId,p_coverage_level:scope==='statewide'?'statewide':'lga',p_state:'Kaduna',p_lgas:scope==='statewide'?[]:lgas});
     $('#saveRecord').disabled=false;if(error){setStatus($('#dialogStatus'),error.message);return;}
-    $('#recordDialog').close();form.reset();await showPage('groups');
+    $('#recordDialog').close();form.reset();await showPage('groups');await loadPublicStrength();
   }
   async function saveRecord(event) {
     event.preventDefault(); const type = $('#recordForm').dataset.type,button=$('#saveRecord');
@@ -326,6 +338,7 @@
       const officeAddress=String(record.office_address||'').trim();delete record.office_address;
       record.state='Kaduna';record.ward='';record.description='';
       record.created_by = state.user.id; record.representative_informed = record.representative_informed === 'true';
+      record.public_index_opt_in = record.public_index_opt_in === 'true';
       ['category','ward','representative_role','other_executives','description'].forEach(key => { record[key] = record[key] || ''; });
       if (record.reported_membership !== null) record.reported_membership = Number(record.reported_membership);
       const {data:createdGroup,error:createError}=await db.from(def.table).insert(record).select('id').single();
@@ -361,6 +374,23 @@
     const list = $('#publicLeadership'), directorCard=list.querySelector('[data-featured-director]'), existing=[...list.querySelectorAll('.leader-card h3')].map(h=>h.textContent.trim().toLowerCase()); list.innerHTML=''; if(directorCard) list.append(directorCard);
     data.filter(p => (p.office_title||'').toLowerCase()!=='director' && (p.full_name||'').toLowerCase()!=='hon. isa lawal' && !existing.includes((p.full_name||'').trim().toLowerCase())).forEach(p => { const card=document.createElement('article');card.className='leader-card';let photo;if(p.photo_path){photo=document.createElement('img');photo.src=p.photo_path.startsWith('http')?p.photo_path:db.storage.from('leadership-photos').getPublicUrl(p.photo_path).data.publicUrl;photo.alt=`Portrait of ${p.full_name||p.office_title}`;}else{photo=document.createElement('div');photo.textContent='Photo coming soon';}photo.classList.add('leader-photo');const body=document.createElement('div'),role=document.createElement('span'),h=document.createElement('h3'),bio=document.createElement('p');role.className='leader-role';role.textContent=p.office_title;h.textContent=p.full_name||p.office_title;bio.textContent=p.biography||p.office_title;body.append(role,h,bio);card.append(photo,body);list.append(card); });
   }
+  async function loadPublicStrength(){
+    const groups=$('#publicMetricGroups'),lgas=$('#publicMetricLgas'),reach=$('#publicMetricReach'),meter=$('#publicCoverageMeter'),updated=$('#publicMetricUpdated');
+    if(!configured){updated.textContent='Public figures will appear when the data service is connected.';$('#publicStrengthList').innerHTML='<p class="empty-state">The Strength Index is unavailable right now.</p>';return;}
+    const [summaryResult,indexResult]=await Promise.all([db.rpc('get_public_strength_summary'),db.rpc('get_public_strength_index')]);
+    if(summaryResult.error||indexResult.error){updated.textContent='Approved coverage is temporarily unavailable.';$('#publicStrengthCount').textContent='Index unavailable';$('#publicStrengthList').innerHTML='<p class="empty-state">The approved public index could not be loaded. Staff and registry information remain private.</p>';return;}
+    const summary=Array.isArray(summaryResult.data)?summaryResult.data[0]:summaryResult.data||{};
+    const groupCount=Number(summary.approved_group_count)||0,lgaCount=Number(summary.lgas_reached)||0,lgaTotal=Number(summary.lga_total)||23,percent=Math.max(0,Math.min(100,Number(summary.reach_percent)||0));
+    groups.textContent=groupCount.toLocaleString('en-NG');lgas.textContent=`${lgaCount} / ${lgaTotal}`;reach.textContent=`${percent.toFixed(1)}%`;meter.style.width=`${percent}%`;
+    updated.textContent=summary.last_approved_at?`Last Director approval: ${new Intl.DateTimeFormat('en-NG',{day:'numeric',month:'long',year:'numeric'}).format(new Date(summary.last_approved_at))}`:'No groups have been approved for public display yet.';
+    state.publicIndexRows=indexResult.data||[];renderPublicStrengthIndex();
+  }
+  function renderPublicStrengthIndex(){
+    const host=$('#publicStrengthList'),query=($('#publicStrengthSearch')?.value||'').trim().toLowerCase(),rows=state.publicIndexRows.filter(row=>(row.group_name||'').toLowerCase().includes(query));
+    $('#publicStrengthCount').textContent=`${state.publicIndexRows.length.toLocaleString('en-NG')} approved ${state.publicIndexRows.length===1?'group':'groups'}`;host.innerHTML='';
+    if(!rows.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent=state.publicIndexRows.length?'No approved groups match that search.':'No groups have been approved for the public Strength Index yet.';host.append(empty);return;}
+    rows.forEach(group=>{const item=document.createElement('article');item.className='public-strength-row';const rank=document.createElement('span');rank.className='strength-rank';rank.textContent=String(state.publicIndexRows.indexOf(group)+1).padStart(2,'0');const identity=document.createElement('div');identity.className='strength-identity';const name=document.createElement('strong');name.textContent=group.group_name;const detail=document.createElement('span');detail.textContent=`${Number(group.lgas_covered)||0} of 23 LGAs covered`;identity.append(name,detail);const track=document.createElement('div');track.className='strength-track';track.setAttribute('role','img');track.setAttribute('aria-label',`${group.strength_percent}% LGA coverage`);const bar=document.createElement('i');bar.style.width=`${Math.max(0,Math.min(100,Number(group.strength_percent)||0))}%`;track.append(bar);const score=document.createElement('strong');score.className='strength-score';score.textContent=`${(Number(group.strength_percent)||0).toFixed(1)}%`;item.append(rank,identity,track,score);host.append(item);});
+  }
   async function loadLeadershipAdmin() {
     const host=$('#leadershipAdminList');host.innerHTML='<p class="empty-state">Loading officer profiles…</p>';
     const {data,error}=await db.from('leadership_profiles').select('*').order('sort_order').order('office_title');
@@ -382,9 +412,11 @@
     $('#recordForm').addEventListener('submit', saveRecord); $('#closeDialog').addEventListener('click',()=>$('#recordDialog').close()); $('#cancelDialog').addEventListener('click',()=>$('#recordDialog').close()); $('#documentForm').addEventListener('submit',uploadDocument);
     $('#exportGroups').addEventListener('click',exportGroups);
     $('#groupSearch').addEventListener('input',()=>renderGroups(state.groupRows)); $('#groupStatusFilter').addEventListener('change',()=>renderGroups(state.groupRows));
+    $('#publicStrengthSearch').addEventListener('input',renderPublicStrengthIndex);
     $('#menuToggle').addEventListener('click',()=>{const side=$('.sidebar'),open=side.classList.toggle('open');$('#menuToggle').setAttribute('aria-expanded',String(open));});
   }
   bind();
+  loadPublicStrength();
   if (configured) {
     loadPublicLeadership();
     db.auth.getSession().then(({data}) => { if (!state.recoveryMode) enterWorkspace(data.session?.user || null); });
@@ -397,6 +429,7 @@
     });
   }
 })();
+
 
 
 

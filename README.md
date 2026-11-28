@@ -22,6 +22,10 @@ The connected Supabase project contains the core application tables, Row Level S
 
 Apply `supabase/group_locations_and_coverage_migration.sql` once in the Supabase SQL Editor before using the updated registration form. It adds `support_group_locations` for office, meeting and branch addresses, plus `support_group_coverage` for statewide or selected-LGA coverage. Existing LGA, ward and location notes are copied into a primary location row; existing coverage is left blank for staff to confirm rather than inferred.
 
+### Public coverage dashboard and Strength Index
+
+Apply `supabase/public_strength_index_migration.sql` after the locations and coverage migration. The public page reads only aggregate totals and approved index entries through restricted RPC functions. A group must opt in during registration, be verified, and be approved by the Director before its name and LGA coverage score appear publicly. Coverage changes remove the entry from the index until the Director approves it again. Representative details, contacts, addresses and staff records are never returned by the public functions.
+
 New staff profiles start inactive. Invite staff through Supabase Auth, then set the correct `role`, `department_id` and `is_active = true` on their profile. The records department name must remain `Support Group Records and Administration` for its group-registry access rule.
 
 ## Deployment
@@ -39,3 +43,4 @@ The frontend is wired to Supabase for sign-in, password reset, dashboard summari
 ### Principal officer profiles
 
 The Director can add, edit, publish, unpublish, reorder and remove principal officer cards from the private Leadership page. Before enabling portrait uploads, apply supabase/leadership_media_migration.sql once in the Supabase SQL Editor. The migration creates a public read-only portrait bucket and limits profile management and uploads to active Director accounts. Officer profiles appear on the public home page only when published. Use JPG, PNG or WebP images up to 5 MB.
+
