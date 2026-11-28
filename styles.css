@@ -54,3 +54,13 @@
 @media(max-width:900px){.public-nav>a{display:none}}
 .public-strength-row:first-child{background:#fbfdfb}.public-strength-row:hover{background:#f7faf8}.public-index-status{white-space:normal}
 
+/* APC identity palette: logo green, sky blue, red and white. These rules change color only. */
+:root{--navy:#075735;--blue:#2f9e59;--blue-dark:#237a45;--gold:#4dbbd7;--ink:#23382d;--muted:#65766b;--line:#d8e7dd;--bg:#f4f8f5;--white:#fff;--green:#258c4c;--red:#e6383d;--brand-green:#2f9e59;--brand-blue:#4dbbd7;--brand-red:#e6383d}
+.hero{background:linear-gradient(118deg,#075735 0%,#147c45 66%,#2f9e59 100%)}
+.hero .eyebrow{color:#a9e5f2}
+.hero .button{background:#e6383d;border-color:#f47478}
+.hero .button:hover{background:#c82731}
+.bar-fill{background:#2f9e59}.bar-1{background:#4dbbd7}.bar-2{background:#e6383d}.bar-3{background:#0b6840}
+.strength-track i{background:linear-gradient(90deg,#2f9e59,#4dbbd7)}
+.public-coverage{background-color:#063d2c;background-image:linear-gradient(#ffffff0c 1px,transparent 1px),linear-gradient(90deg,#ffffff0c 1px,transparent 1px),linear-gradient(118deg,#063d2c 0%,#0c6543 70%,#2f9e59 100%)}
+
